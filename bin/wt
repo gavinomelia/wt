@@ -325,12 +325,12 @@ cmd_open() {
 
 have_gh() { command -v gh >/dev/null && command -v jq >/dev/null && has_remote; }
 
-# branch<TAB>number<TAB>state<TAB>head sha for recent PRs, newest first. State is OPEN, DRAFT,
-# MERGED, or CLOSED.
+# branch<TAB>number<TAB>state<TAB>head sha<TAB>merge commit sha for recent PRs, newest first. State
+# is OPEN, DRAFT, MERGED, or CLOSED.
 pr_index() {
   have_gh || return 0
-  (cd "$WT_MAIN" && gh pr list --state all --limit 300 --json number,state,isDraft,headRefName,headRefOid \
-    --jq '.[] | [.headRefName, .number, (if .isDraft and .state == "OPEN" then "DRAFT" else .state end), .headRefOid] | @tsv' 2>/dev/null) ||
+  (cd "$WT_MAIN" && gh pr list --state all --limit 300 --json number,state,isDraft,headRefName,headRefOid,mergeCommit \
+    --jq '.[] | [.headRefName, .number, (if .isDraft and .state == "OPEN" then "DRAFT" else .state end), .headRefOid, (.mergeCommit.oid // "")] | @tsv' 2>/dev/null) ||
     say "couldn't list PRs with gh"
 }
 
@@ -405,14 +405,27 @@ cmd_rm() {
   echo "Removed $path (branch $branch kept)"
 }
 
+# True when merging the branch into the PR's merge commit would change nothing. A rebase or local
+# squash after the merge rewrites the branch, so it is no longer an ancestor of the PR's head, but
+# everything in it already landed.
+landed_in() {
+  local branch=$1 merge=$2 tree
+  [ -n "$merge" ] && git -C "$WT_MAIN" cat-file -e "$merge^{commit}" 2>/dev/null || return 1
+  tree=$(git -C "$WT_MAIN" merge-tree --write-tree "$merge" "$branch" 2>/dev/null | head -1) || return 1
+  [ "$tree" = "$(git -C "$WT_MAIN" rev-parse "$merge^{tree}")" ]
+}
+
 # Why a branch's worktree can go, or nothing when it should stay. A merged PR counts only when the
 # branch has nothing newer than what merged.
 stale_reason() {
-  local branch=$1 prs=$2 pr number state head last_commit idle_days
+  local branch=$1 prs=$2 pr number state head merge last_commit idle_days
   if pr=$(row_for "$branch" "$prs") && [ -n "$pr" ]; then
-    IFS=$'\t' read -r _ number state head <<<"$pr"
+    IFS=$'\t' read -r _ number state head merge <<<"$pr"
     case $state in
-      MERGED) git -C "$WT_MAIN" merge-base --is-ancestor "$branch" "$head" 2>/dev/null && echo merged ;;
+      MERGED)
+        if git -C "$WT_MAIN" merge-base --is-ancestor "$branch" "$head" 2>/dev/null || landed_in "$branch" "$merge"; then
+          echo merged
+        fi ;;
       CLOSED) echo "PR #$number was closed without merging" ;;
     esac
     return 0

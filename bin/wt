@@ -13,7 +13,8 @@
 #   wt path [branch]          Print a branch's worktree path (the main checkout without a branch)
 #   wt rm [--force] <branch>  Remove a branch's worktree; keeps the branch
 #   wt prune                  Remove clean worktrees whose PR merged and delete their branches; ask
-#                             about ones whose PR closed or that sat idle; then wt gc
+#                             about ones whose PR closed, that sat idle, or that have uncommitted
+#                             changes; then wt gc
 #   wt gc [--dry-run]         Forget missing worktrees and run WT_ON_GC to clean up after them
 #   wt init [--yes]           Set up wt for the repo you're in, asking a few questions; enter at
 #                             every one sets up a Rails app on PostgreSQL
@@ -470,7 +471,7 @@ delete_branch() {
 
 cmd_prune() {
   need_main
-  local prs path branch reason
+  local prs path branch reason why changes
   have_gh || say "without gh, only idle worktrees can be pruned"
   cd "$WT_MAIN"
   prs=$(pr_index)
@@ -478,14 +479,17 @@ cmd_prune() {
     [ -n "$branch" ] && [ "$path" != "$WT_MAIN" ] || continue
     reason=$(stale_reason "$branch" "$prs")
     [ -n "$reason" ] || continue
-    if [ -d "$path" ] && [ -n "$(git -C "$path" status --porcelain --ignore-submodules=none)" ]; then
-      say "kept $branch, which has uncommitted changes ($reason)"
-      continue
-    fi
-    if [ "$reason" = merged ]; then
-      echo "$branch: its PR merged"
+    [ "$reason" = merged ] && why="its PR merged" || why=$reason
+    changes=
+    [ -d "$path" ] && changes=$(git -C "$path" status --short --ignore-submodules=none)
+    if [ -n "$changes" ]; then
+      echo "$branch has uncommitted changes:"
+      sed 's/^/  /' <<<"$changes"
+      confirm "Remove the $branch worktree and discard them? $why." || { say "kept $branch"; continue; }
+    elif [ "$reason" = merged ]; then
+      echo "$branch: $why"
     else
-      confirm "Remove the $branch worktree? $reason." || continue
+      confirm "Remove the $branch worktree? $why." || continue
     fi
     (WT_ON_GC= cmd_rm --force "$branch") || { say "skipped $branch"; continue; }
     [ "$reason" != merged ] || delete_branch "$branch" "$prs"

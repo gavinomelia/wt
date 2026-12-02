@@ -189,7 +189,7 @@ A few things to know about when they run:
 | `wt ls` | Every checkout with its PR, CI, uncommitted files, commits behind and ahead of the base, unpushed commits, and age |
 | `wt path [branch]` | A branch's worktree path; without a branch, the main checkout's |
 | `wt rm [--force] <branch>` | Removes a branch's worktree and keeps the branch. Refuses uncommitted changes without `--force`, and refuses the worktree you're in. |
-| `wt prune` | Removes clean worktrees whose PR merged and deletes their branches. Asks about ones whose PR closed or that sat idle. Deletes merged branches that have no worktree. Keeps branches in a `gh stack` that's still in flight. |
+| `wt prune` | Removes clean worktrees whose PR merged and deletes their branches. Asks about ones whose PR closed or that sat idle, and shows the uncommitted files before asking about a worktree that has any. Deletes merged branches that have no worktree. Keeps branches in a `gh stack` that's still in flight. |
 | `wt gc [--dry-run]` | Forgets worktrees that were deleted some other way, then runs `WT_ON_GC` |
 | `wt init [--yes]` | Writes settings for the repo you're in, asking a few questions (see [Set it up](#with-wt-init)) |
 | `wt config` | The settings files, the settings in effect here, and the subcommands found |
